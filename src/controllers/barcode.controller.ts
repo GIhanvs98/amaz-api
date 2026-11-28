@@ -78,22 +78,26 @@ export const barcodeController = {
           });
         }
 
-        // Fallback: Check if code is an Invoice ID referencing a visit
+        // Fallback: Check if code is an Invoice ID referencing a visit (full UUID, startsWith, or 8-char hex prefix)
         if (!appointment && (isUUID || code.length >= 8)) {
+          const hex8 = /^[0-9a-fA-F]{8}/.test(code) ? code.substring(0, 8).toLowerCase() : null;
+          const invoiceConditions: any[] = [{ id: code }];
+          if (code.length >= 8 && !isUUID) {
+            invoiceConditions.push({ id: { startsWith: code.toLowerCase() } });
+          }
+          if (hex8 && hex8 !== code.toLowerCase()) {
+            invoiceConditions.push({ id: { startsWith: hex8 } });
+          }
+
           const invoice = await prisma.invoice.findFirst({
-            where: {
-              OR: [
-                { id: code },
-                ...(code.length >= 8 && !isUUID ? [{ id: { startsWith: code } }] : [])
-              ]
-            },
-            select: { visitId: true }
+            where: { OR: invoiceConditions },
+            select: { visitId: true, id: true, status: true }
           });
 
           if (invoice?.visitId) {
             appointment = await prisma.appointment.findUnique({
               where: { id: invoice.visitId },
-              include: { Patient: true, User: { include: { room: true } } }
+              include: { Patient: true, room: true, User: { include: { room: true } } }
             });
           }
         }

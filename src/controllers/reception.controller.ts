@@ -1977,7 +1977,9 @@ export const posDirectSale = async (req: Request, res: Response) => {
 
 export const getPOSHistory = async (req: Request, res: Response) => {
   try {
-    const search = req.query.search as string || "";
+    const rawSearch = req.query.search as string || "";
+    const search = rawSearch.trim();
+    const hex8 = search.length >= 8 && /^[0-9a-fA-F]{8}/.test(search) ? search.substring(0, 8).toLowerCase() : null;
     
     let patientIds: string[] = [];
     if (search) {
@@ -1985,7 +1987,7 @@ export const getPOSHistory = async (req: Request, res: Response) => {
         where: {
           OR: [
             { phone: { contains: search } },
-            { fullName: { contains: search, mode: "insensitive" } }
+            { fullName: { contains: search, mode: "insensitive" as const } }
           ]
         },
         select: { id: true }
@@ -2004,7 +2006,10 @@ export const getPOSHistory = async (req: Request, res: Response) => {
     const invoices = await prisma.invoice.findMany({
       where: search ? {
         OR: [
-          { id: { contains: search, mode: "insensitive" } },
+          { id: { contains: search, mode: "insensitive" as const } },
+          ...(hex8 ? [{ id: { startsWith: hex8 } }] : []),
+          { Visit: { bookingReference: { contains: search, mode: "insensitive" as const } } },
+          { Visit: { tokenNumber: { contains: search, mode: "insensitive" as const } } },
           ...(patientIds.length > 0 ? [{ patientId: { in: patientIds } }] : []),
           ...(timeCondition ? [timeCondition] : [])
         ]
@@ -2023,9 +2028,13 @@ export const getPOSHistory = async (req: Request, res: Response) => {
     const appointments = await prisma.appointment.findMany({
       where: search ? {
         OR: [
-          { id: { contains: search, mode: "insensitive" } },
-          { bookingReference: { contains: search, mode: "insensitive" } },
-          { tokenNumber: { contains: search, mode: "insensitive" } },
+          { id: { contains: search, mode: "insensitive" as const } },
+          ...(hex8 ? [
+            { id: { startsWith: hex8 } },
+            { Invoices: { some: { id: { startsWith: hex8 } } } }
+          ] : []),
+          { bookingReference: { contains: search, mode: "insensitive" as const } },
+          { tokenNumber: { contains: search, mode: "insensitive" as const } },
           ...(patientIds.length > 0 ? [{ patientId: { in: patientIds } }] : []),
           ...(timeCondition ? [{ appointmentDate: timeCondition.createdAt }] : [])
         ]

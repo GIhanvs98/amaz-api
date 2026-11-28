@@ -725,10 +725,49 @@ export const getPrescriptionHistory = async (req: Request, res: Response): Promi
 
     if (search) {
       const s = String(search).trim();
+      const hex8 = s.length >= 8 && /^[0-9a-fA-F]{8}/.test(s) ? s.substring(0, 8).toLowerCase() : null;
+
+      // Find any visits/invoices matching this search or hex8
+      const [matchingInvoices, matchingAppts] = await Promise.all([
+        prisma.invoice.findMany({
+          where: {
+            OR: [
+              { id: { contains: s, mode: "insensitive" as const } },
+              ...(hex8 ? [{ id: { startsWith: hex8 } }] : []),
+              { Visit: { bookingReference: { contains: s, mode: "insensitive" as const } } },
+              { Visit: { tokenNumber: { contains: s, mode: "insensitive" as const } } }
+            ]
+          },
+          select: { visitId: true }
+        }),
+        prisma.appointment.findMany({
+          where: {
+            OR: [
+              { bookingReference: { contains: s, mode: "insensitive" as const } },
+              { tokenNumber: { contains: s, mode: "insensitive" as const } },
+              { id: { contains: s, mode: "insensitive" as const } },
+              ...(hex8 ? [
+                { id: { startsWith: hex8 } },
+                { Invoices: { some: { id: { startsWith: hex8 } } } }
+              ] : [])
+            ]
+          },
+          select: { id: true, bookingReference: true }
+        })
+      ]);
+
+      const linkedVisitIds = Array.from(new Set([
+        ...matchingInvoices.map(i => i.visitId).filter(Boolean),
+        ...matchingAppts.map(a => a.id).filter(Boolean),
+        ...matchingAppts.map(a => a.bookingReference).filter(Boolean)
+      ])) as string[];
+
       whereClause.OR = [
-        { id: { contains: s, mode: 'insensitive' } },
-        { patientName: { contains: s, mode: 'insensitive' } },
-        { doctorName: { contains: s, mode: 'insensitive' } }
+        { id: { contains: s, mode: 'insensitive' as const } },
+        ...(hex8 ? [{ id: { startsWith: hex8 } }] : []),
+        { patientName: { contains: s, mode: 'insensitive' as const } },
+        { doctorName: { contains: s, mode: 'insensitive' as const } },
+        ...(linkedVisitIds.length > 0 ? [{ visitId: { in: linkedVisitIds } }] : [])
       ];
     }
     
